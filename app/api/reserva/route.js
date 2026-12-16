@@ -6,6 +6,12 @@ export const runtime = "nodejs";
 
 const PAGO = { efectivo: "Efectivo, el día del tour", yappy: "Yappy", ach: "Transferencia ACH" };
 
+const PAGO_INFO = {
+  efectivo: "Pagas en efectivo el día del tour, directamente con Dylan.",
+  yappy: "Puedes pagar por Yappy al 6377-2186 (Dylan Figueroa). Envía el comprobante respondiendo a este correo.",
+  ach: "Puedes pagar por transferencia ACH a: Dylan Figueroa, Banco General, Cuenta de Ahorros 04-04-98-618691-3. Envía el comprobante respondiendo a este correo.",
+};
+
 function fecha(d) {
   return new Date(d + "T12:00:00").toLocaleDateString("es-PA", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
@@ -50,11 +56,12 @@ export async function POST(req) {
     try {
       const t = nodemailer.createTransport({ service: "gmail", auth: { user, pass } });
       const first = name.split(" ")[0];
-      const text = `Hola ${first},\n\nTu reserva para el Up Walking Tour está confirmada.\n\nFecha: ${fecha(date)}\nPersonas: ${party}\nPago: ${PAGO[payment]}\n\nEste es tu enlace personal al mapa del recorrido por Bella Vista Viejo y La Exposición. Ábrelo en tu teléfono el día del tour:\n${link}\n\nAl llegar a cada parada, suelta su globo y descubre la historia del edificio.\n\nNos vemos,\nDylan · Caminando PTY`;
+      const text = `Hola ${first},\n\nTu reserva para el Up Walking Tour está confirmada.\n\nFecha: ${fecha(date)}\nPersonas: ${party}\nPago: ${PAGO[payment]}\n${PAGO_INFO[payment]}\n\nEste es tu enlace personal al mapa del recorrido por Bella Vista Viejo y La Exposición. Ábrelo en tu teléfono el día del tour:\n${link}\n\nAl llegar a cada parada, suelta su globo y descubre la historia del edificio.\n\nNos vemos,\nDylan · Caminando PTY`;
       const html = `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:24px;color:#1B2A4A;max-width:520px">
 <p>Hola ${esc(first)},</p>
 <p>Tu reserva para el <b>Up Walking Tour</b> está confirmada.</p>
 <p><b>Fecha:</b> ${esc(fecha(date))}<br><b>Personas:</b> ${party}<br><b>Pago:</b> ${esc(PAGO[payment])}</p>
+<p style="background:#F4F6FA;border-radius:12px;padding:12px 14px">${esc(PAGO_INFO[payment])}</p>
 <p>Este es tu enlace personal al mapa del recorrido por Bella Vista Viejo y La Exposición. Ábrelo en tu teléfono el día del tour:</p>
 <p><a href="${esc(link)}" style="display:inline-block;background:#1B2A4A;color:#fff;text-decoration:none;padding:12px 20px;border-radius:24px;font-weight:bold">Abrir mi mapa del tour</a></p>
 <p>Al llegar a cada parada, suelta su globo y descubre la historia del edificio.</p>

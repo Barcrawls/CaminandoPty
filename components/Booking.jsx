@@ -39,6 +39,9 @@ export default function Booking() {
       {res.emailSent
         ? <p className="text">Te enviamos la confirmación a <b>{f.email}</b> con tu enlace personal al mapa del recorrido. Si no la ves, revisa la carpeta de spam.</p>
         : <p className="text">Dylan te enviará la confirmación a <b>{f.email}</b>. Mientras tanto, guarda tu enlace personal al mapa:</p>}
+      {f.payment === "yappy" && <p className="text">Para pagar por Yappy: <b>6377-2186</b> (Dylan Figueroa).</p>}
+      {f.payment === "ach" && <p className="text">Para pagar por ACH: <b>Dylan Figueroa, Banco General, Cuenta de Ahorros 04-04-98-618691-3</b>.</p>}
+      {f.payment === "efectivo" && <p className="text">Pagas en efectivo el día del tour, directamente con Dylan.</p>}
       <a className="btn primary" href={res.link}>Abrir mi mapa del tour</a>
     </main>
   );
