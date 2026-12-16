@@ -120,6 +120,7 @@ function Editor({ stop, onSaved, onClose }) {
 }
 
 
+const PAGOS = { efectivo: "Efectivo", tarjeta: "Tarjeta", yappy: "Yappy" };
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 const fmtDate = (d) => new Date(d + "T12:00:00").toLocaleDateString("es-PA", { weekday: "long", day: "numeric", month: "long" });
 
@@ -140,7 +141,7 @@ function waHref(g) {
 function Guests() {
   const [date, setDate] = useState(today());
   const [list, setList] = useState([]);
-  const [f, setF] = useState({ name: "", email: "", phone: "", party_size: 1, notes: "" });
+  const [f, setF] = useState({ name: "", email: "", phone: "", party_size: 1, notes: "", payment: "" });
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(null);
@@ -150,16 +151,22 @@ function Guests() {
     const { data, error } = await supabase.from("guests").select("*").eq("tour_date", date).order("created_at");
     if (error) setMsg("No se pudo cargar la lista: " + error.message); else setList(data);
   };
-  useEffect(() => { load(); }, [date]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15000);
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };
+  }, [date]);
 
   const add = async (e) => {
     e.preventDefault();
     setBusy(true); setMsg("");
-    const row = { name: f.name.trim(), email: f.email.trim() || null, phone: f.phone.trim() || null, party_size: Number(f.party_size) || 1, notes: f.notes.trim() || null, tour_date: date };
+    const row = { name: f.name.trim(), email: f.email.trim() || null, phone: f.phone.trim() || null, party_size: Number(f.party_size) || 1, notes: f.notes.trim() || null, payment: f.payment || null, tour_date: date };
     const { error } = await supabase.from("guests").insert(row);
     setBusy(false);
     if (error) setMsg("No se agregó: " + error.message);
-    else { setF({ name: "", email: "", phone: "", party_size: 1, notes: "" }); load(); }
+    else { setF({ name: "", email: "", phone: "", party_size: 1, notes: "", payment: "" }); load(); }
   };
   const update = async (g, patch) => {
     setList(list.map((x) => (x.id === g.id ? { ...x, ...patch } : x)));
@@ -175,6 +182,9 @@ function Guests() {
     try { await navigator.clipboard.writeText(guestLink(g.token)); setCopied(g.id); setTimeout(() => setCopied(null), 1500); } catch { setMsg("No se pudo copiar. Mantén presionado el enlace para copiarlo."); }
   };
 
+  const bookingLink = (typeof window !== "undefined" ? window.location.origin : "https://caminandopty.com") + "/reserva?fecha=" + date;
+  const copyBooking = async () => { try { await navigator.clipboard.writeText(bookingLink); setCopied("reserva"); setTimeout(() => setCopied(null), 1500); } catch { setMsg("No se pudo copiar el enlace."); } };
+  const shareBooking = `https://wa.me/?text=${encodeURIComponent("Reserva tu lugar en el Up Walking Tour del " + fmtDate(date) + ": " + bookingLink)}`;
   const people = list.reduce((a, g) => a + g.party_size, 0);
   const inside = list.filter((g) => g.checked_in).reduce((a, g) => a + g.party_size, 0);
 
@@ -185,6 +195,16 @@ function Guests() {
         <div className="card"><b>{list.length}</b><span>reservas</span></div>
         <div className="card"><b>{people}</b><span>personas</span></div>
         <div className="card"><b>{inside}</b><span>llegaron</span></div>
+        <div className="card"><b>{list.filter((g) => g.paid).reduce((a, g) => a + g.party_size, 0)}</b><span>pagaron</span></div>
+      </div>
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="meta">Enlace de reserva para el {fmtDate(date)}</div>
+        <p className="note" style={{ margin: 0 }}>Compártelo y cada persona llena sus datos: le llega la confirmación por correo y aparece sola en esta lista.</p>
+        <div className="note" style={{ wordBreak: "break-all", fontWeight: 700, color: "#1B2A4A" }}>{bookingLink}</div>
+        <div className="btns">
+          <button className="btn grow" style={{ height: 44, fontSize: 15 }} onClick={copyBooking}>{copied === "reserva" ? "Copiado" : "Copiar enlace"}</button>
+          <a className="btn grow" style={{ height: 44, fontSize: 15 }} href={shareBooking} target="_blank" rel="noreferrer">Compartir por WhatsApp</a>
+        </div>
       </div>
       <form className="card" onSubmit={add} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div className="meta">Agregar cliente para el {fmtDate(date)}</div>
@@ -194,6 +214,7 @@ function Guests() {
           <label className="field" style={{ flex: 1 }}>Personas<input type="number" min={1} max={50} value={f.party_size} onChange={(e) => setF({ ...f, party_size: e.target.value })} /></label>
         </div>
         <label className="field">Teléfono o WhatsApp<input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
+        <label className="field">Método de pago<select value={f.payment} onChange={(e) => setF({ ...f, payment: e.target.value })}><option value="">Sin definir</option>{Object.entries(PAGOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label className="field">Notas<input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
         <button className="btn primary" disabled={busy}>{busy ? "Agregando…" : "Agregar a la lista"}</button>
       </form>
@@ -205,11 +226,13 @@ function Guests() {
             <input className="chk" type="checkbox" checked={g.checked_in} aria-label={"Check-in de " + g.name}
               onChange={() => update(g, { checked_in: !g.checked_in, checked_in_at: g.checked_in ? null : new Date().toISOString() })} />
             <div className="nm">{g.name} · {g.party_size} {g.party_size === 1 ? "persona" : "personas"}
-              <small>{[g.email, g.phone, g.notes].filter(Boolean).join(" · ") || "Sin datos de contacto"}{g.sent_at ? " · acceso enviado" : ""}{g.checked_in ? " · llegó" : ""}</small>
+              <small>{[g.email, g.phone, g.notes].filter(Boolean).join(" · ") || "Sin datos de contacto"}{g.source === "formulario" ? " · reservó en línea" : ""}{g.sent_at ? " · acceso enviado" : ""}{g.checked_in ? " · llegó" : ""}</small>
+              <small style={{ color: g.paid ? "#1E7A4C" : "#45557A", fontWeight: 700 }}>Pago: {PAGOS[g.payment] || "sin definir"}{g.paid ? " · pagado" : " · pendiente"}</small>
             </div>
             <div className="btns" style={{ width: "100%", flexWrap: "wrap" }}>
               {g.email && <a className="btn" style={{ height: 40, fontSize: 15 }} href={mailHref(g)} onClick={() => update(g, { sent_at: new Date().toISOString() })}>Enviar correo</a>}
               {g.phone && <a className="btn" style={{ height: 40, fontSize: 15 }} href={waHref(g)} target="_blank" rel="noreferrer" onClick={() => update(g, { sent_at: new Date().toISOString() })}>WhatsApp</a>}
+              <button className="btn" style={{ height: 40, fontSize: 15 }} onClick={() => update(g, { paid: !g.paid })}>{g.paid ? "Marcar sin pagar" : "Marcar pagado"}</button>
               <button className="btn" style={{ height: 40, fontSize: 15 }} onClick={() => copy(g)}>{copied === g.id ? "Copiado" : "Copiar enlace"}</button>
               {confirmDel === g.id
                 ? <button className="btn" style={{ height: 40, fontSize: 15, borderColor: "#B42318", color: "#B42318" }} onClick={() => del(g)}>Confirmar borrar</button>
