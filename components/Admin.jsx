@@ -250,6 +250,9 @@ export default function Admin() {
   const [session, setSession] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(null);
   const [stops, setStops] = useState([]);
+  const [saved, setSaved] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [okMsg, setOkMsg] = useState("");
   const [track, setTrack] = useState(null);
   const [open, setOpen] = useState(null);
   const [msg, setMsg] = useState("");
@@ -262,9 +265,13 @@ export default function Admin() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  const load = async () => {
+  const load = async (keep = false) => {
     const [s, r] = await Promise.all([supabase.from("stops").select("*").order("ord"), supabase.from("route").select("track").eq("id", 1).maybeSingle()]);
-    if (s.data) setStops(s.data);
+    if (s.data) {
+      setSaved(s.data);
+      // Al recargar después de editar una parada, conserva el orden y la visibilidad que aún no se guardaron.
+      setStops((prev) => keep ? s.data.map((x) => { const d = prev.find((p) => p.id === x.id); return d ? { ...x, ord: d.ord, visible: d.visible } : x; }) : s.data);
+    }
     if (r.data) setTrack(r.data.track);
   };
 
@@ -286,20 +293,24 @@ export default function Admin() {
   let km = 0;
   if (track) { const dense = densify(track); km = lengthKm(routeSegments(visible, dense, arrivals(visible, dense))); }
 
-  const toggle = async (s) => {
-    setStops(stops.map((x) => (x.id === s.id ? { ...x, visible: !x.visible } : x)));
-    const { error } = await supabase.from("stops").update({ visible: !s.visible }).eq("id", s.id);
-    if (error) { setMsg("No se guardó: " + error.message); load(); } else setMsg("");
-  };
-  const move = async (s, dir) => {
-    const i = sorted.indexOf(s);
-    const o = sorted[i + dir];
+  const byId = Object.fromEntries(saved.map((x) => [x.id, x]));
+  const changed = stops.filter((x) => !byId[x.id] || byId[x.id].ord !== x.ord || byId[x.id].visible !== x.visible);
+  const toggle = (s) => { setOkMsg(""); setStops(stops.map((x) => (x.id === s.id ? { ...x, visible: !x.visible } : x))); };
+  const move = (s, dir) => {
+    const same = sorted.filter((x) => x.tramo === s.tramo);
+    const o = same[same.indexOf(s) + dir];
     if (!o) return;
+    setOkMsg("");
     setStops(stops.map((x) => (x.id === s.id ? { ...x, ord: o.ord } : x.id === o.id ? { ...x, ord: s.ord } : x)));
-    const a = await supabase.from("stops").update({ ord: o.ord }).eq("id", s.id);
-    const b = await supabase.from("stops").update({ ord: s.ord }).eq("id", o.id);
-    if (a.error || b.error) { setMsg("No se pudo cambiar el orden."); load(); } else setMsg("");
   };
+  const saveRoute = async () => {
+    setSaving(true); setMsg("");
+    const results = await Promise.all(changed.map((x) => supabase.from("stops").update({ ord: x.ord, visible: x.visible }).eq("id", x.id)));
+    setSaving(false);
+    if (results.some((r) => r.error)) { setMsg("No se guardaron todos los cambios. Revisa tu conexión e intenta de nuevo."); return; }
+    setSaved(stops); setOkMsg("Ruta guardada. Los turistas ya ven el cambio.");
+  };
+  const discard = () => { setStops(saved); setOkMsg(""); setMsg(""); };
 
   return (
     <div className="admin">
@@ -313,7 +324,7 @@ export default function Admin() {
         ))}
       </div>
       {tab === "clientes" ? <Guests /> : <>
-      <p className="note">Lo que cambies aquí aparece al momento en el mapa de los turistas. Ellos no ven esta pantalla.</p>
+      <p className="note">Marca, oculta o reordena paradas y toca "Guardar ruta". Los turistas solo ven los cambios guardados, y nunca ven esta pantalla.</p>
       <div className="stats">
         <div className="card"><b>{visible.length}</b><span>paradas visibles</span></div>
         <div className="card"><b>{stops.length - visible.length}</b><span>ocultas</span></div>
@@ -334,11 +345,18 @@ export default function Admin() {
                 <button className="sq" aria-label={"Bajar " + s.name} onClick={() => move(s, 1)}>↓</button>
                 <button className="btn" style={{ height: 40, fontSize: 15 }} onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? "Cerrar" : "Editar"}</button>
               </div>
-              {open === s.id && <Editor stop={s} onSaved={load} onClose={() => setOpen(null)} />}
+              {open === s.id && <Editor stop={s} onSaved={() => load(true)} onClose={() => setOpen(null)} />}
             </div>
           ))}
         </div>
       ))}
+      <div className="savebar" role="status">
+        {changed.length > 0
+          ? <><span>{changed.length === 1 ? "1 cambio sin guardar" : `${changed.length} cambios sin guardar`}</span>
+              <button className="btn" onClick={discard} disabled={saving}>Descartar</button>
+              <button className="btn primary" onClick={saveRoute} disabled={saving}>{saving ? "Guardando…" : "Guardar ruta"}</button></>
+          : <span>{okMsg || "Todo guardado"}</span>}
+      </div>
       </>}
     </div>
   );
