@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import maplibregl from "maplibre-gl";
-import { loadTour, TRAMOS, TRAMO_COLORS, TRAMO_TINTS } from "../lib/data";
+import { loadTour, checkAccess, TRAMOS, TRAMO_COLORS, TRAMO_TINTS } from "../lib/data";
 import { densify, arrivals, routeSegments, meters, toLngLat } from "../lib/route";
 import { STYLE_URL, recolor } from "../lib/mapstyle";
 import { iconKey, iconSvg, balloonSvg, ICONS } from "../lib/icons";
@@ -31,6 +31,7 @@ export default function Tour() {
   const [demo, setDemo] = useState(false);
   const [demoIdx, setDemoIdx] = useState(0);
   const [pop, setPop] = useState(false);
+  const [access, setAccess] = useState({ state: "checking" });
   const mapEl = useRef(null);
   const map = useRef(null);
   const markers = useRef([]);
@@ -43,8 +44,18 @@ export default function Tour() {
     loadTour().then(setData);
     setUnlocked(readUnlocked());
     const q = new URLSearchParams(window.location.search);
-    setDemo(q.has("demo"));
+    const isDemo = q.has("demo");
+    setDemo(isDemo);
     if (!localStorage.getItem("cpty-bienvenida")) setWelcome(true);
+    const urlToken = q.get("t");
+    if (urlToken) {
+      try { localStorage.setItem("cpty-token", urlToken); } catch {}
+      window.history.replaceState(null, "", window.location.pathname + (isDemo ? "?demo" : ""));
+    }
+    let token = urlToken;
+    try { token = token || localStorage.getItem("cpty-token"); } catch {}
+    if (isDemo) setAccess({ state: "ok" });
+    else checkAccess(token).then((r) => setAccess(r.ok ? { state: "ok", name: r.name } : { state: "denied" }));
   }, []);
 
   const stops = useMemo(() => (data ? data.stops.filter((s) => s.visible).sort((a, b) => a.ord - b.ord) : []), [data]);
@@ -108,7 +119,7 @@ export default function Tour() {
 
   // Mapa
   useEffect(() => {
-    if (!data || map.current || !mapEl.current) return;
+    if (!data || access.state !== "ok" || map.current || !mapEl.current) return;
     const m = new maplibregl.Map({
       container: mapEl.current,
       style: STYLE_URL,
@@ -140,7 +151,7 @@ export default function Tour() {
       setMapReady(true);
     });
     return () => { m.remove(); map.current = null; };
-  }, [data]);
+  }, [data, access.state]);
 
   // Línea de la ruta
   useEffect(() => {
@@ -221,7 +232,16 @@ export default function Tour() {
     else startGps();
   };
 
-  if (!data) return <div className="app" aria-busy="true" />;
+  if (access.state === "denied") return (
+    <div className="full" style={{ position: "fixed" }}>
+      <div className="hero"><Svg html={iconSvg("jaen", 180, ICONS.globo)} /></div>
+      <h2>Up Walking Tour</h2>
+      <p>Este mapa es para quienes hacen el recorrido con Dylan por Bella Vista Viejo y La Exposición. Al reservar, te llega por correo tu enlace personal para entrar.</p>
+      <p>Si ya reservaste, abre el enlace del correo desde este teléfono. Si no lo encuentras, escríbenos.</p>
+      <a className="btn primary" href="mailto:caminandopty12@gmail.com?subject=Quiero%20hacer%20el%20Up%20Walking%20Tour">Escribir para reservar</a>
+    </div>
+  );
+  if (!data || access.state !== "ok") return <div className="app" aria-busy="true" />;
 
   // Ficha
   const idx = sel ? stops.indexOf(sel) : -1;
@@ -307,7 +327,7 @@ export default function Tour() {
       {welcome && (
         <div className="full" role="dialog" aria-modal="true" aria-labelledby="bienvenida">
           <div className="hero"><Svg html={iconSvg("jaen", 180, ICONS.globo)} /></div>
-          <h2 id="bienvenida">Salvemos estas casas, un globo a la vez</h2>
+          <h2 id="bienvenida">{access.name ? `Hola, ${access.name.split(" ")[0]}. ` : ""}Salvemos estas casas, un globo a la vez</h2>
           <p>Recorre a pie Bella Vista Viejo y La Exposición. Cada parada está bloqueada hasta que llegas: al estar frente al edificio, suelta su globo y descubre su historia.</p>
           <p>Para eso necesitamos tu ubicación mientras caminas. No la guardamos ni la compartimos.</p>
           <button className="btn primary" onClick={startGps}>Empezar el recorrido</button>

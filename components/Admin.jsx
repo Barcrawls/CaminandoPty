@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
-import { supabase, TRAMOS, TRAMO_COLORS } from "../lib/data";
+import { supabase, TRAMOS, TRAMO_COLORS, guestLink } from "../lib/data";
 import { densify, arrivals, routeSegments, lengthKm, toLngLat } from "../lib/route";
 import { STYLE_URL, recolor } from "../lib/mapstyle";
 
@@ -119,6 +119,110 @@ function Editor({ stop, onSaved, onClose }) {
   );
 }
 
+
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+const fmtDate = (d) => new Date(d + "T12:00:00").toLocaleDateString("es-PA", { weekday: "long", day: "numeric", month: "long" });
+
+function mailHref(g) {
+  const link = guestLink(g.token);
+  const subject = "Tu acceso al Up Walking Tour";
+  const body = `Hola ${g.name.split(" ")[0]},\n\nGracias por venir al Up Walking Tour por Bella Vista Viejo y La Exposición (${fmtDate(g.tour_date)}).\n\nEste es tu enlace personal al mapa del recorrido. Ábrelo en tu teléfono el día del tour:\n${link}\n\nAl llegar a cada parada, suelta su globo y descubre la historia del edificio.\n\nNos vemos,\nDylan · Caminando PTY`;
+  return `mailto:${encodeURIComponent(g.email || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function waHref(g) {
+  let n = (g.phone || "").replace(/\D/g, "");
+  if (n.length === 8) n = "507" + n;
+  const text = `Hola ${g.name.split(" ")[0]}, este es tu acceso al mapa del Up Walking Tour (${fmtDate(g.tour_date)}): ${guestLink(g.token)}`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
+}
+
+function Guests() {
+  const [date, setDate] = useState(today());
+  const [list, setList] = useState([]);
+  const [f, setF] = useState({ name: "", email: "", phone: "", party_size: 1, notes: "" });
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(null);
+  const [copied, setCopied] = useState(null);
+
+  const load = async () => {
+    const { data, error } = await supabase.from("guests").select("*").eq("tour_date", date).order("created_at");
+    if (error) setMsg("No se pudo cargar la lista: " + error.message); else setList(data);
+  };
+  useEffect(() => { load(); }, [date]);
+
+  const add = async (e) => {
+    e.preventDefault();
+    setBusy(true); setMsg("");
+    const row = { name: f.name.trim(), email: f.email.trim() || null, phone: f.phone.trim() || null, party_size: Number(f.party_size) || 1, notes: f.notes.trim() || null, tour_date: date };
+    const { error } = await supabase.from("guests").insert(row);
+    setBusy(false);
+    if (error) setMsg("No se agregó: " + error.message);
+    else { setF({ name: "", email: "", phone: "", party_size: 1, notes: "" }); load(); }
+  };
+  const update = async (g, patch) => {
+    setList(list.map((x) => (x.id === g.id ? { ...x, ...patch } : x)));
+    const { error } = await supabase.from("guests").update(patch).eq("id", g.id);
+    if (error) { setMsg("No se guardó: " + error.message); load(); }
+  };
+  const del = async (g) => {
+    const { error } = await supabase.from("guests").delete().eq("id", g.id);
+    setConfirmDel(null);
+    if (error) setMsg("No se borró: " + error.message); else load();
+  };
+  const copy = async (g) => {
+    try { await navigator.clipboard.writeText(guestLink(g.token)); setCopied(g.id); setTimeout(() => setCopied(null), 1500); } catch { setMsg("No se pudo copiar. Mantén presionado el enlace para copiarlo."); }
+  };
+
+  const people = list.reduce((a, g) => a + g.party_size, 0);
+  const inside = list.filter((g) => g.checked_in).reduce((a, g) => a + g.party_size, 0);
+
+  return (
+    <>
+      <label className="field">Fecha del tour<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <div className="stats">
+        <div className="card"><b>{list.length}</b><span>reservas</span></div>
+        <div className="card"><b>{people}</b><span>personas</span></div>
+        <div className="card"><b>{inside}</b><span>llegaron</span></div>
+      </div>
+      <form className="card" onSubmit={add} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="meta">Agregar cliente para el {fmtDate(date)}</div>
+        <label className="field">Nombre<input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+        <div style={{ display: "flex", gap: 10 }}>
+          <label className="field" style={{ flex: 2 }}>Correo<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+          <label className="field" style={{ flex: 1 }}>Personas<input type="number" min={1} max={50} value={f.party_size} onChange={(e) => setF({ ...f, party_size: e.target.value })} /></label>
+        </div>
+        <label className="field">Teléfono o WhatsApp<input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></label>
+        <label className="field">Notas<input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
+        <button className="btn primary" disabled={busy}>{busy ? "Agregando…" : "Agregar a la lista"}</button>
+      </form>
+      {msg && <p className="err">{msg}</p>}
+      <div className="card">
+        {!list.length && <p className="note">Todavía no hay clientes para esta fecha.</p>}
+        {list.map((g) => (
+          <div className="st" key={g.id} style={{ flexWrap: "wrap" }}>
+            <input className="chk" type="checkbox" checked={g.checked_in} aria-label={"Check-in de " + g.name}
+              onChange={() => update(g, { checked_in: !g.checked_in, checked_in_at: g.checked_in ? null : new Date().toISOString() })} />
+            <div className="nm">{g.name} · {g.party_size} {g.party_size === 1 ? "persona" : "personas"}
+              <small>{[g.email, g.phone, g.notes].filter(Boolean).join(" · ") || "Sin datos de contacto"}{g.sent_at ? " · acceso enviado" : ""}{g.checked_in ? " · llegó" : ""}</small>
+            </div>
+            <div className="btns" style={{ width: "100%", flexWrap: "wrap" }}>
+              {g.email && <a className="btn" style={{ height: 40, fontSize: 15 }} href={mailHref(g)} onClick={() => update(g, { sent_at: new Date().toISOString() })}>Enviar correo</a>}
+              {g.phone && <a className="btn" style={{ height: 40, fontSize: 15 }} href={waHref(g)} target="_blank" rel="noreferrer" onClick={() => update(g, { sent_at: new Date().toISOString() })}>WhatsApp</a>}
+              <button className="btn" style={{ height: 40, fontSize: 15 }} onClick={() => copy(g)}>{copied === g.id ? "Copiado" : "Copiar enlace"}</button>
+              {confirmDel === g.id
+                ? <button className="btn" style={{ height: 40, fontSize: 15, borderColor: "#B42318", color: "#B42318" }} onClick={() => del(g)}>Confirmar borrar</button>
+                : <button className="link" style={{ height: 40 }} onClick={() => setConfirmDel(g.id)}>Borrar</button>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="note">"Enviar correo" abre tu app de correo con el mensaje y el enlace personal listos; solo tocas Enviar. Si borras a un cliente, su enlace deja de funcionar.</p>
+    </>
+  );
+}
+
 export default function Admin() {
   const [session, setSession] = useState(undefined);
   const [isAdmin, setIsAdmin] = useState(null);
@@ -126,6 +230,7 @@ export default function Admin() {
   const [track, setTrack] = useState(null);
   const [open, setOpen] = useState(null);
   const [msg, setMsg] = useState("");
+  const [tab, setTab] = useState("clientes");
 
   useEffect(() => {
     if (!supabase) { setSession(null); return; }
@@ -176,9 +281,15 @@ export default function Admin() {
   return (
     <div className="admin">
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <h1 style={{ flex: 1 }}>Ruta Exposición – Bella Vista</h1>
+        <h1 style={{ flex: 1 }}>Panel de Caminando PTY</h1>
         <button className="link" onClick={() => supabase.auth.signOut()}>Salir</button>
       </div>
+      <div className="segs" role="tablist">
+        {[["clientes", "Clientes y check-in"], ["ruta", "Ruta y paradas"]].map(([k, l]) => (
+          <button key={k} role="tab" className="seg" aria-pressed={tab === k} aria-selected={tab === k} style={{ "--c": "#1B2A4A" }} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </div>
+      {tab === "clientes" ? <Guests /> : <>
       <p className="note">Lo que cambies aquí aparece al momento en el mapa de los turistas. Ellos no ven esta pantalla.</p>
       <div className="stats">
         <div className="card"><b>{visible.length}</b><span>paradas visibles</span></div>
@@ -205,6 +316,7 @@ export default function Admin() {
           ))}
         </div>
       ))}
+      </>}
     </div>
   );
 }
