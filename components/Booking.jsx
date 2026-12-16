@@ -6,7 +6,7 @@ import { iconSvg, ICONS } from "../lib/icons";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 const fmt = (d) => new Date(d + "T12:00:00").toLocaleDateString("es-PA", { weekday: "long", day: "numeric", month: "long" });
-const PAGOS = [["efectivo", "Efectivo, el día del tour"], ["tarjeta", "Tarjeta"], ["yappy", "Yappy"]];
+const PAGOS = [["efectivo", "Efectivo, el día del tour"], ["yappy", "Yappy"], ["ach", "Transferencia ACH"]];
 
 export default function Booking() {
   const q = useSearchParams();

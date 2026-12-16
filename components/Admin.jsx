@@ -120,7 +120,7 @@ function Editor({ stop, onSaved, onClose }) {
 }
 
 
-const PAGOS = { efectivo: "Efectivo", tarjeta: "Tarjeta", yappy: "Yappy" };
+const PAGOS = { efectivo: "Efectivo", yappy: "Yappy", ach: "ACH" };
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 const fmtDate = (d) => new Date(d + "T12:00:00").toLocaleDateString("es-PA", { weekday: "long", day: "numeric", month: "long" });
 

@@ -4,7 +4,7 @@ import nodemailer from "nodemailer";
 
 export const runtime = "nodejs";
 
-const PAGO = { efectivo: "Efectivo, el día del tour", tarjeta: "Tarjeta", yappy: "Yappy" };
+const PAGO = { efectivo: "Efectivo, el día del tour", yappy: "Yappy", ach: "Transferencia ACH" };
 
 function fecha(d) {
   return new Date(d + "T12:00:00").toLocaleDateString("es-PA", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
